@@ -1131,7 +1131,7 @@ async function studentDashboard(req, res) {
 	const enrollments = await BatchEnrollment.find({ student: student._id, status: { $in: ['Active', 'Completed'] } })
 		.populate({ path: 'batch', populate: { path: 'course', select: 'name code' } }).sort({ createdAt: -1 });
 	const batchIds = enrollments.map((e) => e.batch?._id).filter(Boolean);
-	const [attendanceRows, attendanceCounts, results, upcomingAssessments, certificates] = await Promise.all([
+	const [attendanceRows, attendanceCounts, results, assessments, certificates] = await Promise.all([
 		Attendance.find({ student: student._id }).sort({ date: -1 }).limit(100),
 		Attendance.aggregate([
 			{ $match: { student: student._id } },
@@ -1144,14 +1144,15 @@ async function studentDashboard(req, res) {
 			},
 		]),
 		AssessmentResult.find({ student: student._id }).populate('assessment batch', 'title name batchId').sort({ updatedAt: -1 }).limit(20),
-		Assessment.find({ batch: { $in: batchIds }, archived: false, date: { $gte: new Date() } }).populate('batch', 'name').sort({ date: 1 }).limit(8),
+		Assessment.find({ batch: { $in: batchIds }, archived: false }).populate('batch course', 'name code').sort({ date: -1 }).limit(100),
 		Certificate.find({ student: student._id }).populate('course', 'name').sort({ issuedOn: -1 }),
 	]);
 	const attended = attendanceCounts[0]?.attended || 0;
 	const attendanceTotal = attendanceCounts[0]?.total || 0;
 	const attendancePercentage = attendanceTotal ? Math.round((attended / attendanceTotal) * 100) : null;
-	const pendingAssessments = upcomingAssessments.filter((a) => !results.some((r) => id(r.assessment) === id(a._id)));
-	res.json({ student, enrollments, attendance: attendanceRows, results, upcomingAssessments, attendancePercentage, attendanceTotal, pendingAssessments, certificates });
+	const upcomingAssessments = assessments.filter((assessment) => new Date(assessment.date).getTime() >= Date.now()).sort((a, b) => new Date(a.date) - new Date(b.date));
+	const pendingAssessments = upcomingAssessments.filter((assessment) => !results.some((result) => id(result.assessment) === id(assessment._id)));
+	res.json({ student, enrollments, attendance: attendanceRows, results, assessments, upcomingAssessments, attendancePercentage, attendanceTotal, pendingAssessments, certificates });
 }
 
 export async function dashboard(req, res) {

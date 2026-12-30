@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { allowRoles } from '../middleware/auth.js';
 import upload, { uploadDir } from '../middleware/upload.js';
 import Batch from '../models/Batch.js';
+import BatchEnrollment from '../models/BatchEnrollment.js';
 import Assessment from '../models/Assessment.js';
 import path from 'node:path';
 import * as c from '../controllers/operationsController.js';
@@ -9,7 +10,7 @@ const router = Router();
 const managers = allowRoles('superadmin', 'admin');
 const safe = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 router.get('/dashboard', safe(c.dashboard));
-router.use((req, res, next) => req.user.role === 'student'
+router.use((req, res, next) => req.user.role === 'student' && !(req.method === 'GET' && /^\/assessments\/[^/]+\/file$/.test(req.path))
 	? res.status(403).json({ message: 'Student accounts can only access their own portal.' })
 	: next());
 router.get('/settings/attendance', safe(c.getSettings));
@@ -62,6 +63,8 @@ router.get(
 		if (!a?.file) return res.status(404).json({ message: 'File not found.' });
 		if (req.user.role === 'trainer' && !(await Batch.exists({ _id: a.batch, trainers: req.user._id })))
 			return res.status(403).json({ message: 'You cannot access this file.' });
+		if (req.user.role === 'student' && (!req.user.student || !(await BatchEnrollment.exists({ student: req.user.student, batch: a.batch, status: { $in: ['Active', 'Completed'] } }))))
+			return res.status(403).json({ message: 'You are not enrolled in this assessment batch.' });
 		res.download(path.join(uploadDir, a.file.filename), a.file.originalName);
 	})
 );
