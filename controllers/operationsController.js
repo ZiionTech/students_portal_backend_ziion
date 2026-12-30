@@ -16,6 +16,7 @@ import mongoose from 'mongoose';
 import AttendanceBackdateRequest from '../models/AttendanceBackdateRequest.js';
 import generateId from '../utils/generateId.js';
 import ClassSession from '../models/ClassSession.js';
+import path from 'node:path';
 import NotificationLog from '../models/NotificationLog.js';
 import StudentNote from '../models/StudentNote.js';
 import Certificate from '../models/Certificate.js';
@@ -884,10 +885,11 @@ export async function saveAssessment(req, res) {
 		const body = { ...req.body, createdBy: req.user._id };
 		if (req.file)
 			body.file = {
-				filename: req.file.filename,
+				filename: `${Date.now()}-${Math.random().toString(36).slice(2)}${path.extname(req.file.originalname).toLowerCase()}`,
 				originalName: req.file.originalname,
 				mimetype: req.file.mimetype,
 				size: req.file.size,
+				data: req.file.buffer,
 			};
 		let doc;
 		if (req.params.id) {
@@ -903,7 +905,9 @@ export async function saveAssessment(req, res) {
 			`${req.params.id ? 'Updated' : 'Created'} assessment ${doc.title}`,
 			{ batch: doc.batch, assessment: doc._id }
 		);
-		res.status(req.params.id ? 200 : 201).json(doc);
+		const responseDoc = doc.toObject();
+		if (responseDoc.file) delete responseDoc.file.data;
+		res.status(req.params.id ? 200 : 201).json(responseDoc);
 	} catch (e) {
 		fail(res, e);
 	}

@@ -5,6 +5,7 @@ import Batch from '../models/Batch.js';
 import BatchEnrollment from '../models/BatchEnrollment.js';
 import Assessment from '../models/Assessment.js';
 import path from 'node:path';
+import { access } from 'node:fs/promises';
 import * as c from '../controllers/operationsController.js';
 const router = Router();
 const managers = allowRoles('superadmin', 'admin');
@@ -59,13 +60,24 @@ router.put('/assessments/:id', allowRoles('trainer', 'superadmin'), upload.singl
 router.get(
 	'/assessments/:id/file',
 	safe(async (req, res) => {
-		const a = await Assessment.findById(req.params.id);
+		const a = await Assessment.findById(req.params.id).select('+file.data');
 		if (!a?.file) return res.status(404).json({ message: 'File not found.' });
 		if (req.user.role === 'trainer' && !(await Batch.exists({ _id: a.batch, trainers: req.user._id })))
 			return res.status(403).json({ message: 'You cannot access this file.' });
 		if (req.user.role === 'student' && (!req.user.student || !(await BatchEnrollment.exists({ student: req.user.student, batch: a.batch, status: { $in: ['Active', 'Completed'] } }))))
 			return res.status(403).json({ message: 'You are not enrolled in this assessment batch.' });
-		res.download(path.join(uploadDir, a.file.filename), a.file.originalName);
+		if (a.file.data) {
+			res.attachment(a.file.originalName || 'assessment-file');
+			res.type(a.file.mimetype || 'application/octet-stream');
+			return res.send(a.file.data);
+		}
+		const localPath = path.join(uploadDir, a.file.filename || '');
+		try {
+			await access(localPath);
+			return res.download(localPath, a.file.originalName);
+		} catch {
+			return res.status(404).json({ message: 'This uploaded file is missing from server storage. Please upload the assessment file again.' });
+		}
 	})
 );
 router.get('/assessments/:id/attendance', safe(c.assessmentAttendance));
